@@ -281,7 +281,7 @@ def heartbeat(request: HeartbeatRequest):
 
         device = connection.execute(
             """
-            SELECT id
+            SELECT id, enabled
             FROM devices
             WHERE token_hash = ?
             """,
@@ -308,7 +308,8 @@ def heartbeat(request: HeartbeatRequest):
 
     return {
         "success": True,
-        "device_id": device["id"]
+        "device_id": device["id"],
+        "enabled": bool(device["enabled"])
     }
 
 @app.get("/api/v1/devices")
