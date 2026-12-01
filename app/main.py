@@ -1,4 +1,6 @@
 from pathlib import Path
+from datetime import datetime, timezone
+
 import hashlib
 import secrets
 import sqlite3
@@ -33,6 +35,33 @@ def hash_token(token: str) -> str:
         token.encode("utf-8")
     ).hexdigest()
 
+def get_device_status(enabled: int, last_seen: str | None) -> str:
+
+    if not enabled:
+        return "DISABLED"
+
+    if not last_seen:
+        return "OFFLINE"
+
+    try:
+        last_seen_time = datetime.fromisoformat(last_seen)
+
+        if last_seen_time.tzinfo is None:
+            last_seen_time = last_seen_time.replace(tzinfo=timezone.utc)
+
+        now = datetime.now(timezone.utc)
+
+        seconds_since_last_seen = (
+            now - last_seen_time
+        ).total_seconds()
+
+        if seconds_since_last_seen <= 60:
+            return "ONLINE"
+
+        return "OFFLINE"
+
+    except (ValueError, TypeError):
+        return "OFFLINE"
 
 def get_database_connection() -> sqlite3.Connection:
     connection = sqlite3.connect(DB_PATH)
@@ -96,6 +125,15 @@ def init_db() -> None:
                 ADD COLUMN last_seen DATETIME
                 """
             )
+
+        if "enabled" not in columns:
+            connection.execute(
+                """
+                ALTER TABLE devices
+                ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1
+            """
+            )
+    
         if "token" in columns:
             old_tokens = connection.execute(
                 """
@@ -338,10 +376,16 @@ def devices():
             "app_version": row["app_version"],
             "enabled": row["enabled"],
             "created": row["created"],
-            "last_seen": row["last_seen"]
+            "last_seen": row["last_seen"],
+            "status": get_device_status(
+                row["enabled"],
+                row["last_seen"]
+            )
         }
         for row in rows
     ]
+
+
 @app.post("/api/v1/device/{device_id}/disable")
 def disable_device(device_id: int):
 
