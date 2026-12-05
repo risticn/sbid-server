@@ -136,9 +136,30 @@
 <body>
 
     <h1>SBID Admin Dashboard</h1>
+    <div id="admin-login">
+        <h2>Administrator Login</h2>
+
+        <form id="admin-login-form">
+            <label for="admin-key">Admin API Key</label>
+
+            <input
+                type="password"
+                id="admin-key"
+                autocomplete="off"
+                required
+            >
+
+            <button type="submit">
+                Login
+            </button>
+        </form>
+
+        <p id="login-message" role="status"></p>
+    </div>
 
     <h2>Devices</h2>
 
+    <div id="dashboard-content" hidden></div>
     <div class="dashboard-stats">
         <div class="stat-card">
             <h3>Total Devices</h3>
@@ -180,16 +201,120 @@
             </tr>
         </tbody>
     </table>
-
+    </div>
+    <button type="button" id="logout-button" hidden>
+        Logout
+    </button>
     <script>
-        async function loadDevices() {
-            try {
-                const response = await fetch('/api/v1/devices');
+        let adminKey = null;
+            function showDashboard() {
+                document.getElementById('dashboard-content').hidden = false;
+                document.getElementById('admin-login').hidden = true;
+                document.getElementById('logout-button').hidden = false;
+            }
 
-                if (!response.ok) {
-                    throw new Error('API request failed');
+            function hideDashboard() {
+                adminKey = null;
+
+                document.getElementById('dashboard-content').hidden = true;
+                document.getElementById('admin-login').hidden = false;
+                document.getElementById('logout-button').hidden = true;
+
+                document.getElementById('device-table').replaceChildren();
+
+                for (const id of [
+                    'total-devices',
+                    'online-devices',
+                    'offline-devices',
+                    'disabled-devices'
+                ]) {
+                    document.getElementById(id).textContent = '0';
                 }
+            }
 
+            document.getElementById('logout-button').addEventListener(
+                'click',
+                function() {
+                    hideDashboard();
+                    document.getElementById('login-message').textContent =
+                        'Logged out successfully';
+                }
+            );
+
+            const loginForm = document.getElementById('admin-login-form');
+            const loginMessage = document.getElementById('login-message');
+
+            loginForm.addEventListener('submit', async function(event) {
+                event.preventDefault();
+
+                const enteredKey = document.getElementById('admin-key').value;
+
+                loginMessage.textContent = 'Checking credentials...';
+
+                try {
+                    const response = await fetch('/api/v1/devices', {
+                        headers: {
+                            'X-Admin-Key': enteredKey
+                        }
+                    });
+
+                    if (!response.ok) {
+                        throw new Error('Authentication failed');
+                    }
+
+                    adminKey = enteredKey;
+
+                    document.getElementById('admin-key').value = '';
+
+                    loginMessage.textContent = 'Login successful';
+
+                    showDashboard();
+                    await loadDevices();
+
+                } catch (error) {
+                    hideDashboard();
+                    loginMessage.textContent = 'Invalid administrator key';
+                }
+            });
+async function loadDevices() {
+
+    // Do not load devices before administrator login
+    if (!adminKey) {
+        return;
+    }
+
+    try {
+        const response = await fetch('/api/v1/devices', {
+            headers: {
+                'X-Admin-Key': adminKey
+            }
+        });
+
+        // Handle invalid or expired administrator credentials
+        if (response.status === 401) {
+            hideDashboard();
+
+            document.getElementById('login-message').textContent =
+                'Session expired. Please login again.';
+
+            document.getElementById('device-table').innerHTML =
+                '<tr><td colspan="7">Administrator login required</td></tr>';
+
+            for (const id of [
+                'total-devices',
+                'online-devices',
+                'offline-devices',
+                'disabled-devices'
+            ]) {
+                document.getElementById(id).textContent = '0';
+            }
+
+            return;
+        }
+
+        if (!response.ok) {
+            throw new Error('API request failed');
+        }
                 const devices = await response.json();
 
                 // Calculate device statistics
@@ -253,13 +378,29 @@
         }
 
         async function disableDevice(deviceId) {
+
+            if (!adminKey) {
+                alert('Administrator login required');
+                return;
+            }
+
             try {
                 const response = await fetch(
                     `/api/v1/device/${deviceId}/disable`,
                     {
-                        method: 'POST'
+                        method: 'POST',
+                        headers: {
+                            'X-Admin-Key': adminKey
+                        }
                     }
                 );
+
+                if (response.status === 401) {
+                    hideDashboard();
+                    alert('Administrator authentication failed. Please login again.');
+                    await loadDevices();
+                    return;
+                }
 
                 if (!response.ok) {
                     throw new Error('Disable request failed');
@@ -274,8 +415,8 @@
                 }
 
                 await loadDevices();
-            }
-            catch (error) {
+
+            } catch (error) {
                 console.error(error);
                 alert('Unable to disable device');
             }
@@ -283,13 +424,29 @@
 
 
         async function enableDevice(deviceId) {
+
+            if (!adminKey) {
+                alert('Administrator login required');
+                return;
+            }
+
             try {
                 const response = await fetch(
                     `/api/v1/device/${deviceId}/enable`,
                     {
-                        method: 'POST'
+                        method: 'POST',
+                        headers: {
+                            'X-Admin-Key': adminKey
+                        }
                     }
                 );
+
+                if (response.status === 401) {
+                    hideDashboard();
+                    alert('Administrator authentication failed. Please login again.');
+                    await loadDevices();
+                    return;
+                }
 
                 if (!response.ok) {
                     throw new Error('Enable request failed');
@@ -304,13 +461,12 @@
                 }
 
                 await loadDevices();
-            }
-            catch (error) {
+
+            } catch (error) {
                 console.error(error);
                 alert('Unable to enable device');
             }
         }
-
 
         // Load immediately when the dashboard opens
         loadDevices();

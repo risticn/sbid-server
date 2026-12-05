@@ -6,7 +6,7 @@ import secrets
 import sqlite3
 from app.config import ADMIN_API_KEY
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends, Header, HTTPException, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -35,6 +35,23 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(
         token.encode("utf-8")
     ).hexdigest()
+
+def verify_admin_key(
+    x_admin_key: str | None = Header(default=None)
+):
+    if (
+        x_admin_key is None
+        or not secrets.compare_digest(
+            x_admin_key,
+            ADMIN_API_KEY
+        )
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing admin API key"
+        )
+
+    return True
 
 def get_device_status(enabled: int, last_seen: str | None) -> str:
 
@@ -355,7 +372,7 @@ def heartbeat(request: HeartbeatRequest):
         "enabled": bool(device["enabled"])
     }
 
-@app.get("/api/v1/devices")
+@app.get("/api/v1/devices", dependencies=[Depends(verify_admin_key)])
 def devices():
     with get_database_connection() as connection:
         rows = connection.execute(
@@ -391,7 +408,7 @@ def devices():
     ]
 
 
-@app.post("/api/v1/device/{device_id}/disable")
+@app.post("/api/v1/device/{device_id}/disable", dependencies=[Depends(verify_admin_key)])
 def disable_device(device_id: int):
 
     with get_database_connection() as connection:
@@ -418,7 +435,7 @@ def disable_device(device_id: int):
         "enabled": False
     }
 
-@app.post("/api/v1/device/{device_id}/enable")
+@app.post("/api/v1/device/{device_id}/enable", dependencies=[Depends(verify_admin_key)])
 def enable_device(device_id: int):
     with get_database_connection() as connection:
         cursor = connection.execute(
@@ -443,7 +460,7 @@ def enable_device(device_id: int):
         "enabled": True
     }
 
-@app.get("/api/v1/device/{device_id}")
+@app.get("/api/v1/device/{device_id}", dependencies=[Depends(verify_admin_key)])
 def get_device(device_id: int):
     with get_database_connection() as connection:
         row = connection.execute(
@@ -460,7 +477,7 @@ def get_device(device_id: int):
 
     return dict(row)
 
-@app.delete("/api/v1/device/{device_id}")
+@app.delete("/api/v1/device/{device_id}", dependencies=[Depends(verify_admin_key)])
 def delete_device(device_id: int):
     with get_database_connection() as connection:
         cursor = connection.execute(
@@ -483,7 +500,7 @@ def delete_device(device_id: int):
         "device_id": device_id
     }
 
-@app.get("/api/v1/stats")
+@app.get("/api/v1/stats", dependencies=[Depends(verify_admin_key)])
 def stats():
     with get_database_connection() as connection:
 
