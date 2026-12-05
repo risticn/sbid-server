@@ -3,8 +3,6 @@ services:
   sbid-api:
     build: .
     container_name: sbid-api
-    ports:
-      - "8080:8080"
     volumes:
       - ./data:/app/data
     restart: unless-stopped
