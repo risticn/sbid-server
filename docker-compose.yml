@@ -1,15 +1,30 @@
 services:
 
   sbid-api:
-
     build: .
-
     container_name: sbid-api
-
     ports:
       - "8080:8080"
-
     volumes:
       - ./data:/app/data
-
     restart: unless-stopped
+
+  caddy:
+    build:
+      context: ./caddy
+    container_name: sbid-caddy
+    ports:
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      GODADDY_API_TOKEN: ${GODADDY_API_TOKEN}
+    depends_on:
+      - sbid-api
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,8 @@
+sbid.ristic.org.uk {
+    tls {
+        dns godaddy {env.GODADDY_API_TOKEN}
+        propagation_delay 120s
+    }
+
+    reverse_proxy sbid-api:8080
+}
