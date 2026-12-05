@@ -7,6 +7,7 @@ import sqlite3
 from app.config import ADMIN_API_KEY
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 
@@ -181,6 +182,10 @@ def root():
         "service": "SBID API",
         "database": DB_PATH
     }
+
+@app.get("/admin")
+def admin_dashboard():
+    return FileResponse("app/static/admin.html")
 
 
 @app.get("/health")
