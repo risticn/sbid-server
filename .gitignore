@@ -1,5 +1,3 @@
-# SBID local configuration - contains secrets
-app/config.py
 
 # Python
 __pycache__/

@@ -3,6 +3,8 @@ services:
   sbid-api:
     build: .
     container_name: sbid-api
+    environment:
+      SBID_ADMIN_API_KEY: ${SBID_ADMIN_API_KEY:?SBID_ADMIN_API_KEY must be set in .env}
     volumes:
       - ./data:/app/data
     restart: unless-stopped
