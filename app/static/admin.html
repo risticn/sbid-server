@@ -2,7 +2,7 @@
 <html lang="en">
 
 <head>
-    <meta charset="UTF-8">
+    <meta charset="UTF-8"><meta name="MSRAI_Label_c3feb43e-95d4-42a1-ae97-85d136991a95_AI_Disclosure" content="Made with AI">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>SBID Admin Dashboard</title>
@@ -129,13 +129,27 @@
                 grid-template-columns: 1fr;
             }
         }
+
+        /* Auto-refresh status line */
+
+        .last-updated {
+            margin: 0 0 15px 0;
+            color: #666;
+            font-size: 14px;
+        }
+
+        .last-updated.refresh-error {
+            color: #b91c1c;
+            font-weight: bold;
+        }
     </style>
-    
+
 </head>
 
 <body>
 
     <h1>SBID Admin Dashboard</h1>
+
     <div id="admin-login">
         <h2>Administrator Login</h2>
 
@@ -157,149 +171,97 @@
         <p id="login-message" role="status"></p>
     </div>
 
-    <h2>Devices</h2>
+    <!-- Everything below is hidden until administrator login -->
+    <div id="dashboard-content" hidden>
 
-    <div id="dashboard-content" hidden></div>
-    <div class="dashboard-stats">
-        <div class="stat-card">
-            <h3>Total Devices</h3>
-            <p id="total-devices">0</p>
+        <h2>Devices</h2>
+
+        <p id="last-updated" class="last-updated" role="status"></p>
+
+        <div class="dashboard-stats">
+            <div class="stat-card">
+                <h3>Total Devices</h3>
+                <p id="total-devices">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Online</h3>
+                <p id="online-devices">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Offline</h3>
+                <p id="offline-devices">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Disabled</h3>
+                <p id="disabled-devices">0</p>
+            </div>
         </div>
 
-        <div class="stat-card">
-            <h3>Online</h3>
-            <p id="online-devices">0</p>
-        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Device</th>
+                    <th>Android ID</th>
+                    <th>App Version</th>
+                    <th>Status</th>
+                    <th>Last Seen</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
 
-        <div class="stat-card">
-            <h3>Offline</h3>
-            <p id="offline-devices">0</p>
-        </div>
+            <tbody id="device-table">
+                <tr>
+                    <td colspan="7">Loading devices...</td>
+                </tr>
+            </tbody>
+        </table>
 
-        <div class="stat-card">
-            <h3>Disabled</h3>
-            <p id="disabled-devices">0</p>
-        </div>
     </div>
 
-    <table>
-        <thead>
-            <tr>
-                <th>ID</th>
-                <th>Device</th>
-                <th>Android ID</th>
-                <th>App Version</th>
-                <th>Status</th>
-                <th>Last Seen</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-
-        <tbody id="device-table">
-            <tr>
-                <td colspan="7">Loading devices...</td>
-            </tr>
-        </tbody>
-    </table>
-    </div>
     <button type="button" id="logout-button" hidden>
         Logout
     </button>
+
     <script>
+        const REFRESH_INTERVAL_MS = 10000;
+
         let adminKey = null;
-            function showDashboard() {
-                document.getElementById('dashboard-content').hidden = false;
-                document.getElementById('admin-login').hidden = true;
-                document.getElementById('logout-button').hidden = false;
-            }
 
-            function hideDashboard() {
-                adminKey = null;
+        // True once the table holds real data from a successful load
+        let hasLoadedDevices = false;
 
-                document.getElementById('dashboard-content').hidden = true;
-                document.getElementById('admin-login').hidden = false;
-                document.getElementById('logout-button').hidden = true;
+        // Number of device requests currently running
+        let activeRequests = 0;
 
-                document.getElementById('device-table').replaceChildren();
+        // Only the newest request is allowed to update the page
+        let latestRequestId = 0;
 
-                for (const id of [
-                    'total-devices',
-                    'online-devices',
-                    'offline-devices',
-                    'disabled-devices'
-                ]) {
-                    document.getElementById(id).textContent = '0';
-                }
-            }
+        // Escape text from the database before putting it into the page,
+        // so a device name like <script> is shown as text, never run
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;')
+                .replaceAll('"', '&quot;')
+                .replaceAll("'", '&#39;');
+        }
 
-            document.getElementById('logout-button').addEventListener(
-                'click',
-                function() {
-                    hideDashboard();
-                    document.getElementById('login-message').textContent =
-                        'Logged out successfully';
-                }
-            );
+        function formatTime(date) {
+            return date.toLocaleTimeString('en-GB');
+        }
 
-            const loginForm = document.getElementById('admin-login-form');
-            const loginMessage = document.getElementById('login-message');
+        function setLastUpdated(text, isError) {
+            const element = document.getElementById('last-updated');
+            element.textContent = text;
+            element.classList.toggle('refresh-error', isError);
+        }
 
-            loginForm.addEventListener('submit', async function(event) {
-                event.preventDefault();
-
-                const enteredKey = document.getElementById('admin-key').value;
-
-                loginMessage.textContent = 'Checking credentials...';
-
-                try {
-                    const response = await fetch('/api/v1/devices', {
-                        headers: {
-                            'X-Admin-Key': enteredKey
-                        }
-                    });
-
-                    if (!response.ok) {
-                        throw new Error('Authentication failed');
-                    }
-
-                    adminKey = enteredKey;
-
-                    document.getElementById('admin-key').value = '';
-
-                    loginMessage.textContent = 'Login successful';
-
-                    showDashboard();
-                    await loadDevices();
-
-                } catch (error) {
-                    hideDashboard();
-                    loginMessage.textContent = 'Invalid administrator key';
-                }
-            });
-async function loadDevices() {
-
-    // Do not load devices before administrator login
-    if (!adminKey) {
-        return;
-    }
-
-    try {
-        const response = await fetch('/api/v1/devices', {
-            headers: {
-                'X-Admin-Key': adminKey
-            }
-        });
-
-        // Handle invalid or expired administrator credentials
-        if (response.status === 401) {
-            hideDashboard();
-
-            document.getElementById('login-message').textContent =
-                'Session expired. Please login again.';
-
-            document.getElementById('device-table').innerHTML =
-                '<tr><td colspan="7">Administrator login required</td></tr>';
-
+        function resetStats() {
             for (const id of [
                 'total-devices',
                 'online-devices',
@@ -308,14 +270,121 @@ async function loadDevices() {
             ]) {
                 document.getElementById(id).textContent = '0';
             }
-
-            return;
         }
 
-        if (!response.ok) {
-            throw new Error('API request failed');
+        function showTableMessage(message) {
+            document.getElementById('device-table').innerHTML =
+                `<tr><td colspan="7">${message}</td></tr>`;
         }
+
+        function showDashboard() {
+            document.getElementById('dashboard-content').hidden = false;
+            document.getElementById('admin-login').hidden = true;
+            document.getElementById('logout-button').hidden = false;
+        }
+
+        function hideDashboard() {
+            adminKey = null;
+            hasLoadedDevices = false;
+
+            // Ignore any request that is still running
+            latestRequestId++;
+
+            document.getElementById('dashboard-content').hidden = true;
+            document.getElementById('admin-login').hidden = false;
+            document.getElementById('logout-button').hidden = true;
+
+            showTableMessage('Loading devices...');
+            resetStats();
+            setLastUpdated('', false);
+        }
+
+        document.getElementById('logout-button').addEventListener(
+            'click',
+            function() {
+                hideDashboard();
+                document.getElementById('login-message').textContent =
+                    'Logged out successfully';
+            }
+        );
+
+        const loginForm = document.getElementById('admin-login-form');
+        const loginMessage = document.getElementById('login-message');
+
+        loginForm.addEventListener('submit', async function(event) {
+            event.preventDefault();
+
+            const enteredKey = document.getElementById('admin-key').value;
+
+            loginMessage.textContent = 'Checking credentials...';
+
+            try {
+                const response = await fetch('/api/v1/devices', {
+                    headers: {
+                        'X-Admin-Key': enteredKey
+                    }
+                });
+
+                if (!response.ok) {
+                    throw new Error('Authentication failed');
+                }
+
+                adminKey = enteredKey;
+
+                document.getElementById('admin-key').value = '';
+
+                loginMessage.textContent = 'Login successful';
+
+                showDashboard();
+                await loadDevices();
+
+            } catch (error) {
+                hideDashboard();
+                loginMessage.textContent = 'Invalid administrator key';
+            }
+        });
+
+        async function loadDevices() {
+
+            // Do not load devices before administrator login
+            if (!adminKey) {
+                return;
+            }
+
+            const requestId = ++latestRequestId;
+            activeRequests++;
+
+            try {
+                const response = await fetch('/api/v1/devices', {
+                    headers: {
+                        'X-Admin-Key': adminKey
+                    }
+                });
+
+                // A newer request or a logout happened meanwhile
+                if (requestId !== latestRequestId) {
+                    return;
+                }
+
+                // Handle invalid or expired administrator credentials
+                if (response.status === 401) {
+                    hideDashboard();
+
+                    document.getElementById('login-message').textContent =
+                        'Session expired. Please login again.';
+
+                    return;
+                }
+
+                if (!response.ok) {
+                    throw new Error(`API request failed (HTTP ${response.status})`);
+                }
+
                 const devices = await response.json();
+
+                if (requestId !== latestRequestId) {
+                    return;
+                }
 
                 // Calculate device statistics
                 const totalDevices = devices.length;
@@ -338,42 +407,84 @@ async function loadDevices() {
                 document.getElementById('offline-devices').textContent = offlineDevices;
                 document.getElementById('disabled-devices').textContent = disabledDevices;
 
-                // Continue loading the device table
+                // Rebuild the device table
                 const table = document.getElementById('device-table');
 
                 table.innerHTML = '';
 
+                if (devices.length === 0) {
+                    showTableMessage('No devices registered');
+                }
+
                 devices.forEach(device => {
                     const row = document.createElement('tr');
 
+                    // Device id must be a whole number to be used in a button
+                    const deviceId = Number(device.id);
+                    const validId = Number.isInteger(deviceId);
+
+                    // Status class only allows letters, e.g. "online"
+                    const statusText = String(device.status ?? 'UNKNOWN');
+                    const statusClass = statusText.toLowerCase().replace(/[^a-z]/g, '');
+
+                    let actionButton = '';
+
+                    if (validId) {
+                        actionButton = device.enabled
+                            ? `<button type="button" onclick="disableDevice(${deviceId})">Disable</button>`
+                            : `<button type="button" onclick="enableDevice(${deviceId})">Enable</button>`;
+                    }
+
                     row.innerHTML = `
-                        <td>${device.id}</td>
-                        <td>${device.device_name ?? ''}</td>
-                        <td>${device.android_id}</td>
-                        <td>${device.app_version ?? ''}</td>
+                        <td>${escapeHtml(device.id)}</td>
+                        <td>${escapeHtml(device.device_name)}</td>
+                        <td>${escapeHtml(device.android_id)}</td>
+                        <td>${escapeHtml(device.app_version)}</td>
                         <td>
-                            <span class="status status-${device.status.toLowerCase()}">
+                            <span class="status status-${statusClass}">
                                 <span class="status-circle"></span>
-                                ${device.status}
+                                ${escapeHtml(statusText)}
                             </span>
                         </td>
-                        <td>${device.last_seen ?? 'Never'}</td>
-                        <td>
-                            ${device.enabled
-                                ? `<button type="button" onclick="disableDevice(${device.id})">Disable</button>`
-                                : `<button type="button" onclick="enableDevice(${device.id})">Enable</button>`
-                            }
-                        </td>
+                        <td>${escapeHtml(device.last_seen ?? 'Never')}</td>
+                        <td>${actionButton}</td>
                     `;
 
                     table.appendChild(row);
                 });
+
+                hasLoadedDevices = true;
+
+                setLastUpdated(
+                    `Last updated: ${formatTime(new Date())} (auto-refresh every ${REFRESH_INTERVAL_MS / 1000} s)`,
+                    false
+                );
             }
             catch (error) {
-                document.getElementById('device-table').innerHTML =
-                    '<tr><td colspan="6">Unable to load devices</td></tr>';
-
                 console.error(error);
+
+                if (requestId !== latestRequestId) {
+                    return;
+                }
+
+                const failedAt = formatTime(new Date());
+
+                if (hasLoadedDevices) {
+                    // Keep the last good table and stats on screen
+                    setLastUpdated(
+                        `Refresh failed at ${failedAt} - showing last loaded data, retrying...`,
+                        true
+                    );
+                } else {
+                    showTableMessage('Unable to load devices');
+                    setLastUpdated(
+                        `Refresh failed at ${failedAt} - retrying...`,
+                        true
+                    );
+                }
+            }
+            finally {
+                activeRequests--;
             }
         }
 
@@ -398,7 +509,6 @@ async function loadDevices() {
                 if (response.status === 401) {
                     hideDashboard();
                     alert('Administrator authentication failed. Please login again.');
-                    await loadDevices();
                     return;
                 }
 
@@ -444,7 +554,6 @@ async function loadDevices() {
                 if (response.status === 401) {
                     hideDashboard();
                     alert('Administrator authentication failed. Please login again.');
-                    await loadDevices();
                     return;
                 }
 
@@ -468,11 +577,24 @@ async function loadDevices() {
             }
         }
 
-        // Load immediately when the dashboard opens
-        loadDevices();
+        // Automatic refresh: skipped before login, while the tab is
+        // in the background, or while a previous request is still running
+        function autoRefresh() {
+            if (!adminKey || document.hidden || activeRequests > 0) {
+                return;
+            }
 
-        // Refresh device status every 10 seconds
-        setInterval(loadDevices, 10000);
+            loadDevices();
+        }
+
+        setInterval(autoRefresh, REFRESH_INTERVAL_MS);
+
+        // Refresh straight away when you come back to the tab
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) {
+                autoRefresh();
+            }
+        });
     </script>
 
 </body>
