@@ -13,3 +13,10 @@ __pycache__/
 *.db-shm
 *.db-wal
 data/sbid.db
+
+# Local backups (never commit)
+*.bak
+*.db
+
+# Windows download metadata created when copying files into WSL
+*:Zone.Identifier
