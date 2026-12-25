@@ -9,6 +9,7 @@ from app.config import ADMIN_API_KEY
 from fastapi import FastAPI, Depends, Header, HTTPException, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from typing import Optional
 
 
 app = FastAPI(
@@ -30,6 +31,8 @@ class ValidateRequest(BaseModel):
 
 class HeartbeatRequest(BaseModel):
     token: str
+    nobet_restricted: bool | None = None
+    nobet_rssi: Optional[int] = None
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(
@@ -87,6 +90,21 @@ def get_database_connection() -> sqlite3.Connection:
 
     return connection
 
+def ensure_nobet_columns():
+    with get_database_connection() as connection:
+        existing = {
+            row[1] for row in connection.execute("PRAGMA table_info(devices)")
+        }
+        for name, sql_type in (
+            ("nobet_restricted", "INTEGER"),
+            ("nobet_rssi", "INTEGER"),
+            ("nobet_updated_at", "TEXT"),
+        ):
+            if name not in existing:
+                connection.execute(
+                    f"ALTER TABLE devices ADD COLUMN {name} {sql_type}"
+                )
+        connection.commit()
 
 def init_db() -> None:
     Path("data").mkdir(exist_ok=True)
@@ -191,6 +209,7 @@ def init_db() -> None:
 
 
 init_db()
+ensure_nobet_columns()
 
 
 @app.get("/")
@@ -349,20 +368,38 @@ def heartbeat(request: HeartbeatRequest):
         ).fetchone()
 
         if not device:
-
             return {
                 "success": False,
                 "message": "Invalid token"
             }
 
-        connection.execute(
-            """
-            UPDATE devices
-            SET last_seen = CURRENT_TIMESTAMP
-            WHERE id = ?
-            """,
-            (device["id"],)
-        )
+        if request.nobet_restricted is None:
+            # Phone did not send Bluetooth data (current app version)
+            connection.execute(
+                """
+                UPDATE devices
+                SET last_seen = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (device["id"],)
+            )
+        else:
+            # Phone sent Bluetooth data: save it together with last_seen
+            connection.execute(
+                """
+                UPDATE devices
+                SET last_seen = CURRENT_TIMESTAMP,
+                    nobet_restricted = ?,
+                    nobet_rssi = ?,
+                    nobet_updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (
+                    1 if request.nobet_restricted else 0,
+                    request.nobet_rssi,
+                    device["id"],
+                )
+            )
 
         connection.commit()
 
