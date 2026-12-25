@@ -207,7 +207,8 @@
                     <th>Device</th>
                     <th>Android ID</th>
                     <th>App Version</th>
-                    <th>Status</th>
+                    <th>Status</th>                    
+                    <th>NOBET</th>
                     <th>Last Seen</th>
                     <th>Actions</th>
                 </tr>
@@ -215,7 +216,7 @@
 
             <tbody id="device-table">
                 <tr>
-                    <td colspan="7">Loading devices...</td>
+                    <td colspan="8">Loading devices...</td>
                 </tr>
             </tbody>
         </table>
@@ -274,7 +275,7 @@
 
         function showTableMessage(message) {
             document.getElementById('device-table').innerHTML =
-                `<tr><td colspan="7">${message}</td></tr>`;
+                `<tr><td colspan="8">${message}</td></tr>`;
         }
 
         function showDashboard() {
@@ -435,6 +436,29 @@
                             : `<button type="button" onclick="enableDevice(${deviceId})">Enable</button>`;
                     }
 
+                                        let nobetText = '⚪ UNKNOWN';
+                    let nobetColor = '#777777';
+
+                    if (device.nobet_status === 'RESTRICTED') {
+                        nobetText = '🔴 RESTRICTED';
+                        nobetColor = '#c62828';
+                    } else if (device.nobet_status === 'UNRESTRICTED') {
+                        nobetText = '🟢 UNRESTRICTED';
+                        nobetColor = '#2e7d32';
+                    } else if (device.nobet_status === 'STALE') {
+                        const lastState = device.nobet_restricted ? 'RESTRICTED' : 'UNRESTRICTED';
+                        nobetText = `🟠 STALE (last: ${lastState})`;
+                        nobetColor = '#ef6c00';
+                    }
+
+                    if (device.nobet_rssi !== null && device.nobet_rssi !== undefined) {
+                        nobetText += ` ${device.nobet_rssi} dBm`;
+                    }
+
+                    const nobetTooltip = device.nobet_updated_at
+                        ? `Last update: ${device.nobet_updated_at} UTC`
+                        : 'No Bluetooth data received';
+                    
                     row.innerHTML = `
                         <td>${escapeHtml(device.id)}</td>
                         <td>${escapeHtml(device.device_name)}</td>
@@ -446,6 +470,7 @@
                                 ${escapeHtml(statusText)}
                             </span>
                         </td>
+                        <td title="${escapeHtml(nobetTooltip)}" style="color:${nobetColor}; font-weight:bold;">${escapeHtml(nobetText)}</td>
                         <td>${escapeHtml(device.last_seen ?? 'Never')}</td>
                         <td>${actionButton}</td>
                     `;

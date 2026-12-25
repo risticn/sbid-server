@@ -409,6 +409,26 @@ def heartbeat(request: HeartbeatRequest):
         "enabled": bool(device["enabled"])
     }
 
+NOBET_STALE_SECONDS = 90
+
+
+def get_nobet_status(nobet_restricted, nobet_updated_at):
+    from datetime import datetime as dt, timezone
+
+    if nobet_restricted is None or nobet_updated_at is None:
+        return "UNKNOWN"
+
+    updated = dt.strptime(
+        nobet_updated_at, "%Y-%m-%d %H:%M:%S"
+    ).replace(tzinfo=timezone.utc)
+
+    age_seconds = (dt.now(timezone.utc) - updated).total_seconds()
+
+    if age_seconds > NOBET_STALE_SECONDS:
+        return "STALE"
+
+    return "RESTRICTED" if nobet_restricted else "UNRESTRICTED"
+
 @app.get("/api/v1/devices", dependencies=[Depends(verify_admin_key)])
 def devices():
     with get_database_connection() as connection:
@@ -421,7 +441,10 @@ def devices():
                 app_version,
                 enabled,
                 created,
-                last_seen
+                last_seen,
+                nobet_restricted,
+                nobet_rssi,
+                nobet_updated_at
             FROM devices
             ORDER BY id
             """
@@ -439,6 +462,16 @@ def devices():
             "status": get_device_status(
                 row["enabled"],
                 row["last_seen"]
+            ),
+            "nobet_restricted": (
+                None if row["nobet_restricted"] is None
+                else bool(row["nobet_restricted"])
+            ),
+            "nobet_rssi": row["nobet_rssi"],
+            "nobet_updated_at": row["nobet_updated_at"],
+            "nobet_status": get_nobet_status(
+                row["nobet_restricted"],
+                row["nobet_updated_at"]
             )
         }
         for row in rows
